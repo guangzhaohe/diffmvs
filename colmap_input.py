@@ -371,10 +371,14 @@ if __name__ == "__main__":
         depth_ranges.append((depth_min, depth_max))
     print("depth_ranges[0]\n", depth_ranges[0], end="\n\n")
 
+    # cache the set of 3D point ids observed by each image, so that the track
+    # intersection below is O(n) instead of O(n^2) per image pair
+    point3d_id_sets = [set(im.point3d_ids) for im in images]
+
     def calc_score(ind1: int, ind2: int) -> float:
-        id_i = images[ind1].point3d_ids
-        id_j = images[ind2].point3d_ids
-        id_intersect = [it for it in id_i if it in id_j]
+        id_i = point3d_id_sets[ind1]
+        id_j = point3d_id_sets[ind2]
+        id_intersect = id_i & id_j
         cam_center_i = -np.matmul(extrinsic[ind1][:3, :3].transpose(), extrinsic[ind1][:3, 3:4])[:, 0]
         cam_center_j = -np.matmul(extrinsic[ind2][:3, :3].transpose(), extrinsic[ind2][:3, 3:4])[:, 0]
         view_score_ = 0.0

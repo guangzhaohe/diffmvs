@@ -1,0 +1,1079 @@
+<title>CasDiffMVS — street reconstruction from 9.85 s of video</title>
+
+<style>
+:root {
+  --void: #070b0d;
+  --bg: #0d1418;
+  --surface: #121b20;
+  --surface-2: #162127;
+  --line: #1f2c33;
+  --text: #dbe4e7;
+  --dim: #8b9ea6;
+  --faint: #61757d;
+  --near: #e08a2e;
+  --far: #3e97b4;
+  --good: #4fae7f;
+
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --gutter: clamp(20px, 5vw, 56px);
+  --col: 1120px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #e3e8ea;
+    --surface: #f3f6f6;
+    --surface-2: #e9eeef;
+    --line: #c7d1d4;
+    --text: #0e181c;
+    --dim: #52646b;
+    --faint: #64767d;
+    --near: #a85f10;
+    --far: #266e87;
+    --good: #2f8259;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d1418;
+  --surface: #121b20;
+  --surface-2: #162127;
+  --line: #1f2c33;
+  --text: #dbe4e7;
+  --dim: #8b9ea6;
+  --faint: #61757d;
+  --near: #e08a2e;
+  --far: #3e97b4;
+  --good: #4fae7f;
+}
+
+:root[data-theme="light"] {
+  --bg: #e3e8ea;
+  --surface: #f3f6f6;
+  --surface-2: #e9eeef;
+  --line: #c7d1d4;
+  --text: #0e181c;
+  --dim: #52646b;
+  --faint: #64767d;
+  --near: #a85f10;
+  --far: #266e87;
+  --good: #2f8259;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: var(--mono); }
+
+.label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* ------------------------------------------------------------ header --- */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+  padding: 18px var(--gutter) 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar__title {
+  font-family: var(--sans);
+  font-size: clamp(19px, 2.4vw, 25px);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin: 0;
+  text-wrap: balance;
+  flex: 1 1 320px;
+}
+
+.bar__id {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.bar__meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.bar__meta b { color: var(--near); font-weight: 500; }
+
+/* ------------------------------------------------------------- stage --- */
+
+.stage {
+  position: relative;
+  height: clamp(440px, 70vh, 760px);
+  background: var(--void);
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+
+#gl { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#gl.dragging { cursor: grabbing; }
+
+.stage__msg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 10px;
+  justify-items: center;
+  background: var(--void);
+  color: #7d939c;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  transition: opacity 0.5s ease;
+}
+
+.stage__msg[hidden] { display: none; }
+
+.bar-track {
+  width: 190px;
+  height: 2px;
+  background: #1b2a31;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  width: 30%;
+  background: var(--near);
+  transition: width 0.25s ease;
+}
+
+.readout {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #7f959e;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.readout b { color: #c6d6db; font-weight: 500; }
+
+.rail {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  width: 232px;
+  background: rgba(8, 13, 16, 0.82);
+  border: 1px solid #22333b;
+  backdrop-filter: blur(8px);
+  color: #c3d2d7;
+}
+
+.rail__row { display: flex; flex-direction: column; gap: 7px; }
+
+.seg { display: flex; border: 1px solid #2a3d46; }
+
+.seg button {
+  flex: 1;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: #8ba0a8;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] { background: var(--near); color: #0a0f12; }
+.seg button:focus-visible { outline: 2px solid var(--far); outline-offset: -2px; }
+
+input[type="range"] { width: 100%; accent-color: var(--near); height: 18px; }
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ba0a8;
+  cursor: pointer;
+}
+
+.check input { accent-color: var(--near); }
+
+.btn {
+  padding: 8px 10px;
+  background: transparent;
+  border: 1px solid var(--near);
+  color: var(--near);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.btn:hover { background: var(--near); color: #0a0f12; }
+.btn:focus-visible { outline: 2px solid var(--far); outline-offset: 2px; }
+.btn--ghost { border-color: #2a3d46; color: #8ba0a8; }
+.btn--ghost:hover { background: #1b2930; color: #c3d2d7; }
+
+.hint {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: #5d737c;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------- main --- */
+
+main {
+  max-width: var(--col);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  display: flex;
+  flex-direction: column;
+  gap: 60px;
+}
+
+section { padding-top: 46px; }
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.section-head p { margin: 0; font-size: 13px; color: var(--dim); }
+
+/* metrics */
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+
+.metric {
+  background: var(--surface);
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metric__v {
+  font-family: var(--mono);
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.metric__u { font-size: 12px; color: var(--faint); }
+
+/* pipeline */
+
+.steps { display: flex; flex-direction: column; }
+
+.step {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  gap: 0 18px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+
+.step:last-child { border-bottom: 1px solid var(--line); }
+
+.step__n {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--near);
+  letter-spacing: 0.1em;
+  padding-top: 3px;
+}
+
+.step__b { display: flex; flex-direction: column; gap: 5px; }
+
+.step h3 { margin: 0; font-size: 14px; font-weight: 600; }
+
+.step p { margin: 0; font-size: 13.5px; color: var(--dim); max-width: 62ch; }
+
+.step code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface-2);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+}
+
+/* plates */
+
+.plates { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+
+.plate {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.plate img { display: block; width: 100%; height: auto; }
+.plate img + img { border-top: 1px solid var(--line); }
+
+.plate__f {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--line);
+}
+
+.ramp {
+  height: 5px;
+  background: linear-gradient(90deg, #d63d25, #e0a534, #44bf8b, #2583b4, #1b1444);
+}
+
+/* notes */
+
+.notes { display: flex; flex-direction: column; gap: 0; }
+
+.note {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  gap: 0 18px;
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+
+.note:last-child { border-bottom: 1px solid var(--line); }
+.note p { margin: 0; font-size: 13.5px; color: var(--dim); max-width: 68ch; }
+.note strong { color: var(--text); font-weight: 600; }
+
+.note code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+footer {
+  max-width: var(--col);
+  margin: 70px auto 0;
+  padding: 18px var(--gutter) 46px;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+
+@media (max-width: 620px) {
+  .rail { width: auto; right: 14px; }
+  .hint { display: none; }
+  .note { grid-template-columns: 1fr; gap: 6px; }
+  .step { grid-template-columns: 34px 1fr; gap: 0 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0.01ms !important; }
+}
+</style>
+
+<header class="bar">
+  <div class="bar__id">SCENE 00038d69-1c4e-5c83-add0-39969afa6f59 · SPATIALVID TEST SPLIT</div>
+  <h1 class="bar__title">A pedestrian street, rebuilt from 9.85 seconds of handheld video</h1>
+  <div class="bar__meta">60 frames &nbsp;→&nbsp; <b>8 877 917</b> points</div>
+</header>
+
+<section class="stage">
+  <canvas id="gl"></canvas>
+
+  <div class="stage__msg" id="msg">
+    <span id="msg-text">UNPACKING POINT CLOUD</span>
+    <span class="bar-track"><span class="bar-fill" id="msg-bar"></span></span>
+  </div>
+
+  <div class="readout">
+    <span><b id="ro-count">0</b> of 8 877 917 points drawn</span>
+    <span id="ro-mode">PHOTOMETRIC COLOUR</span>
+  </div>
+
+  <div class="rail">
+    <div class="rail__row">
+      <span class="label">Colour</span>
+      <div class="seg" role="group" aria-label="Point colour source">
+        <button type="button" id="mode-photo" aria-pressed="true">Photo</button>
+        <button type="button" id="mode-depth" aria-pressed="false">Depth</button>
+      </div>
+    </div>
+
+    <div class="rail__row">
+      <label class="label" for="size">Point size</label>
+      <input type="range" id="size" min="0.4" max="3" step="0.05" value="1.15" />
+    </div>
+
+    <label class="check">
+      <input type="checkbox" id="path" checked />
+      Camera track
+    </label>
+
+    <button class="btn" type="button" id="fly">Retrace the walk</button>
+    <button class="btn btn--ghost" type="button" id="reset">Reset view</button>
+  </div>
+
+  <p class="hint">DRAG ORBIT &nbsp;·&nbsp; SCROLL ZOOM &nbsp;·&nbsp; SHIFT-DRAG PAN</p>
+</section>
+
+<main>
+  <section>
+    <div class="section-head">
+      <h2>Measurements</h2>
+      <p>What the pipeline actually recovered.</p>
+    </div>
+    <div class="metrics">
+      <div class="metric"><span class="label">Frames registered</span><span class="metric__v">60 / 60</span><span class="metric__u">every 10th frame, 1280×720</span></div>
+      <div class="metric"><span class="label">Reprojection error</span><span class="metric__v">1.524 px</span><span class="metric__u">mean, over 356 191 observations</span></div>
+      <div class="metric"><span class="label">Sparse points</span><span class="metric__v">24 683</span><span class="metric__u">mean track length 14.4</span></div>
+      <div class="metric"><span class="label">Dense points</span><span class="metric__v">8 877 917</span><span class="metric__u">after consistency filtering</span></div>
+      <div class="metric"><span class="label">Depth maps</span><span class="metric__v">60 × 1216×672</span><span class="metric__u">10 source views each, 0.23 s per view</span></div>
+      <div class="metric"><span class="label">Kept per view</span><span class="metric__v">12.8–22.7 %</span><span class="metric__u">sky, asphalt and pedestrians rejected</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>How it was made</h2>
+      <p>Six stages, run in order — each one's output is the next one's input.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <span class="step__n">01</span>
+        <div class="step__b">
+          <h3>Sample the clip</h3>
+          <p>Every 10th frame of the 60&nbsp;fps clip, giving 60 views with enough baseline between them to triangulate — the full 591 frames would have been mostly redundant.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step__n">02</span>
+        <div class="step__b">
+          <h3>Detect features</h3>
+          <p>COLMAP SIFT at its most thorough setting: 16 384 features per image with <code>estimate_affine_shape</code> and <code>domain_size_pooling</code> enabled, which runs on CPU but survives the scale and viewpoint changes of a walking camera.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step__n">03</span>
+        <div class="step__b">
+          <h3>Recover the poses</h3>
+          <p>Guided exhaustive matching across all 1 770 image pairs, then COLMAP's incremental mapper with one shared <code>SIMPLE_RADIAL</code> camera and principal-point refinement. All 60 frames registered.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step__n">04</span>
+        <div class="step__b">
+          <h3>Undistort</h3>
+          <p>Images and cameras are rectified to a plain <code>PINHOLE</code> model, then converted to the DiffMVS layout — <code>images/</code>, <code>cams/</code> and a <code>pair.txt</code> whose view scores come from the shared feature tracks.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step__n">05</span>
+        <div class="step__b">
+          <h3>Estimate depth</h3>
+          <p>CasDiffMVS with the BlendedMVG-finetuned checkpoint — the strongest one in the repository — using 10 source views per reference, a 96-hypothesis coarse stage and a 384-step refinement. 0.23 seconds per view on an A100.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step__n">06</span>
+        <div class="step__b">
+          <h3>Fuse</h3>
+          <p>A pixel survives only if its three confidence maps clear 0.3 / 0.5 / 0.5 and its depth reprojects consistently into at least two other views. What is left is the 8.9-million-point cloud above.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Depth maps</h2>
+      <p>Three of the 60 references, frame above and its estimated depth below.</p>
+    </div>
+    <div class="plates" id="plates"></div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>What needed fixing</h2>
+      <p>Three things the documented path did not survive contact with.</p>
+    </div>
+    <div class="notes">
+      <div class="note">
+        <span class="label">Pose source</span>
+        <p><strong>The VGGT route needs a checkpoint that Drive would not serve.</strong> R2Former's <code>CVPR23_DeitS_Rerank.pth</code> is rate-limited ("too many users have viewed or downloaded this file recently"). It only exists to guess co-visibility between VGGT frames, which have no shared feature tracks — COLMAP has real tracks, so its view scores replace it outright.</p>
+      </div>
+      <div class="note">
+        <span class="label">Mapper</span>
+        <p><strong>GLOMAP could not open a COLMAP 4.0.4 database.</strong> The schema moved under it, and the global mapper aborts with "no registered database factory succeeded". COLMAP's own incremental mapper handles 60 images comfortably and is the more accurate choice at this scale anyway.</p>
+      </div>
+      <div class="note">
+        <span class="label">Conversion</span>
+        <p><strong>View selection did not finish.</strong> <code>colmap_input.py</code> intersected track lists with a nested scan — quadratic in the 16 384 features per image, and still running after ten minutes. Intersecting sets instead is identical in result and takes 70 seconds.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>DiffMVS · CasDiffMVS (TPAMI 2025) — Wang, Xu, Ong, Pollefeys</span>
+  <span>Checkpoint casdiffmvs_blendmvg.ckpt</span>
+  <span>Viewer shows a 420 000-point subsample</span>
+</footer>
+
+<script type="application/json" id="scene-data">__SCENE_JSON__</script>
+
+<script>
+(function () {
+  "use strict";
+
+  var raw = JSON.parse(document.getElementById("scene-data").textContent);
+  var msg = document.getElementById("msg");
+  var msgText = document.getElementById("msg-text");
+  var msgBar = document.getElementById("msg-bar");
+  var canvas = document.getElementById("gl");
+
+  function fail(text) {
+    msg.hidden = false;
+    msgText.textContent = text;
+    msgBar.parentNode.style.display = "none";
+  }
+
+  /* ---------------------------------------------------------- plates --- */
+
+  var platesEl = document.getElementById("plates");
+  raw.plates.forEach(function (p) {
+    var el = document.createElement("figure");
+    el.className = "plate";
+    el.style.margin = "0";
+    el.innerHTML =
+      '<img alt="Reference frame ' + p.view + '" src="data:image/jpeg;base64,' + p.rgb + '">' +
+      '<img alt="Estimated depth for frame ' + p.view + '" src="data:image/jpeg;base64,' + p.depth + '">' +
+      '<div class="ramp"></div>' +
+      '<figcaption class="plate__f"><span>VIEW ' + String(p.view).padStart(2, "0") + "</span><span>" +
+      p.near.toFixed(1) + " – " + p.far.toFixed(1) + " units</span></figcaption>";
+    platesEl.appendChild(el);
+  });
+
+  /* ------------------------------------------------------ unpack data --- */
+
+  function b64ToBytes(b64) {
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function ungzip(bytes) {
+    if (typeof DecompressionStream === "undefined") {
+      return Promise.reject(new Error("no DecompressionStream"));
+    }
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Response(stream).arrayBuffer();
+  }
+
+  function unpack() {
+    msgBar.style.width = "20%";
+    return ungzip(b64ToBytes(raw.positions))
+      .then(function (posBuf) {
+        msgBar.style.width = "60%";
+        return ungzip(b64ToBytes(raw.colors)).then(function (colBuf) {
+          return [posBuf, colBuf];
+        });
+      })
+      .then(function (bufs) {
+        msgBar.style.width = "90%";
+        var deltas = new Int16Array(bufs[0]);
+        var n = raw.count;
+        var pos = new Float32Array(n * 3);
+        var s = raw.scale;
+        var x = 0, y = 0, z = 0;
+        for (var i = 0; i < n; i++) {
+          // int16 wrap-around, matching the encoder
+          x = ((x + deltas[i * 3]) << 16) >> 16;
+          y = ((y + deltas[i * 3 + 1]) << 16) >> 16;
+          z = ((z + deltas[i * 3 + 2]) << 16) >> 16;
+          pos[i * 3] = x * s;
+          pos[i * 3 + 1] = y * s;
+          pos[i * 3 + 2] = z * s;
+        }
+        return { pos: pos, col: new Uint8Array(bufs[1]), n: n };
+      });
+  }
+
+  /* ---------------------------------------------------------- linalg --- */
+
+  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function scale(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+  function norm(a) {
+    var l = Math.sqrt(dot(a, a)) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  }
+
+  function perspective(fovy, aspect, near, far) {
+    var f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
+  }
+
+  function lookAt(eye, target, up) {
+    var z = norm(sub(eye, target));
+    var x = norm(cross(up, z));
+    var y = cross(z, x);
+    return [
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+    ];
+  }
+
+  function mul(a, b) {
+    var o = new Float32Array(16);
+    for (var c = 0; c < 4; c++) {
+      for (var r = 0; r < 4; r++) {
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+    return o;
+  }
+
+  /* -------------------------------------------------------------- gl --- */
+
+  var gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+  if (!gl) {
+    fail("THIS BROWSER HAS NO WEBGL2");
+    return;
+  }
+
+  var POINT_VS =
+    "#version 300 es\n" +
+    "in vec3 aPos; in vec3 aCol;\n" +
+    "uniform mat4 uVP; uniform vec3 uEye; uniform float uSize; uniform vec2 uRange;\n" +
+    "out vec3 vCol; out float vT;\n" +
+    "void main(){\n" +
+    "  gl_Position = uVP * vec4(aPos, 1.0);\n" +
+    "  float d = distance(aPos, uEye);\n" +
+    "  gl_PointSize = clamp(uSize / max(d, 1e-4), 1.0, 26.0);\n" +
+    "  vCol = aCol;\n" +
+    "  vT = clamp((d - uRange.x) / max(uRange.y - uRange.x, 1e-5), 0.0, 1.0);\n" +
+    "}\n";
+
+  var POINT_FS =
+    "#version 300 es\n" +
+    "precision highp float;\n" +
+    "in vec3 vCol; in float vT;\n" +
+    "uniform float uMode;\n" +
+    "out vec4 frag;\n" +
+    "vec3 ramp(float t){\n" +
+    "  vec3 c0 = vec3(0.106, 0.078, 0.267);\n" +
+    "  vec3 c1 = vec3(0.145, 0.514, 0.706);\n" +
+    "  vec3 c2 = vec3(0.267, 0.749, 0.545);\n" +
+    "  vec3 c3 = vec3(0.878, 0.647, 0.204);\n" +
+    "  vec3 c4 = vec3(0.839, 0.239, 0.145);\n" +
+    "  float s = t * 4.0;\n" +
+    "  vec3 c = mix(c0, c1, clamp(s, 0.0, 1.0));\n" +
+    "  c = mix(c, c2, clamp(s - 1.0, 0.0, 1.0));\n" +
+    "  c = mix(c, c3, clamp(s - 2.0, 0.0, 1.0));\n" +
+    "  c = mix(c, c4, clamp(s - 3.0, 0.0, 1.0));\n" +
+    "  return c;\n" +
+    "}\n" +
+    "void main(){\n" +
+    "  vec2 p = gl_PointCoord * 2.0 - 1.0;\n" +
+    "  if (dot(p, p) > 1.0) discard;\n" +
+    "  frag = vec4(mix(vCol, ramp(1.0 - vT), uMode), 1.0);\n" +
+    "}\n";
+
+  var LINE_VS =
+    "#version 300 es\n" +
+    "in vec3 aPos;\n" +
+    "uniform mat4 uVP; uniform float uSize;\n" +
+    "void main(){ gl_Position = uVP * vec4(aPos, 1.0); gl_PointSize = uSize; }\n";
+
+  var LINE_FS =
+    "#version 300 es\n" +
+    "precision highp float;\n" +
+    "uniform vec4 uColor;\n" +
+    "out vec4 frag;\n" +
+    "void main(){ frag = uColor; }\n";
+
+  function compile(src, type) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function program(vs, fs) {
+    var p = gl.createProgram();
+    gl.attachShader(p, compile(vs, gl.VERTEX_SHADER));
+    gl.attachShader(p, compile(fs, gl.FRAGMENT_SHADER));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+
+  var pointProg, lineProg, pointVAO, lineVAO, camVAO, nPoints = 0;
+  var cams = raw.cameras, fwds = raw.forwards;
+  var UP = norm(raw.up);
+
+  /* ------------------------------------------------------ camera rig --- */
+
+  var basisA = norm(cross(UP, Math.abs(UP[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+  var basisB = cross(UP, basisA);
+
+  var cam = { target: [0, 0, 0], radius: 1, theta: 0, phi: 0 };
+  var home = null;
+
+  function dirFrom(theta, phi) {
+    var cp = Math.cos(phi), sp = Math.sin(phi);
+    return add(scale(add(scale(basisA, Math.cos(theta)), scale(basisB, Math.sin(theta))), cp), scale(UP, sp));
+  }
+
+  function setFromEye(eye, target) {
+    var d = sub(eye, target);
+    var r = Math.sqrt(dot(d, d));
+    var u = scale(d, 1 / r);
+    var phi = Math.asin(Math.max(-1, Math.min(1, dot(u, UP))));
+    var h = sub(u, scale(UP, dot(u, UP)));
+    var theta = Math.atan2(dot(h, basisB), dot(h, basisA));
+    return { target: target.slice(), radius: r, theta: theta, phi: phi };
+  }
+
+  function initCamera() {
+    // Start just behind the first frame of the walk, pivoting on the centre of
+    // the reconstructed volume (the street runs away from the camera cluster).
+    var c0 = cams[0], f0 = norm(fwds[0]);
+    var eye = add(add(c0, scale(f0, -0.08)), scale(UP, 0.05));
+    home = setFromEye(eye, [0, 0, 0]);
+    home.radius *= 0.62; // keep the walker's vantage, but fill the frame
+    cam = { target: home.target.slice(), radius: home.radius, theta: home.theta, phi: home.phi };
+  }
+
+  /* ---------------------------------------------------------- render --- */
+
+  var state = { mode: 0, modeTarget: 0, size: 1.15, showPath: true, flying: false, flyT: 0 };
+  var uni = {};
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.round(canvas.clientWidth * dpr);
+    var h = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+
+  var lastTime = 0;
+
+  function frame(now) {
+    resize();
+    var dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 0.016;
+    lastTime = now;
+
+    state.mode += (state.modeTarget - state.mode) * Math.min(dt * 6, 1);
+
+    var eye, target;
+    if (state.flying) {
+      state.flyT += dt / 21;
+      if (state.flyT >= 1) {
+        state.flyT = 1;
+        stopFly();
+      }
+      var t = state.flyT * (cams.length - 1);
+      var i = Math.min(Math.floor(t), cams.length - 2);
+      var a = t - i;
+      var sm = a * a * (3 - 2 * a);
+      eye = add(scale(cams[i], 1 - sm), scale(cams[i + 1], sm));
+      var f = norm(add(scale(norm(fwds[i]), 1 - sm), scale(norm(fwds[i + 1]), sm)));
+      target = add(eye, scale(f, 0.5));
+      cam.target = target.slice();
+      var st = setFromEye(eye, target);
+      cam.radius = st.radius;
+      cam.theta = st.theta;
+      cam.phi = st.phi;
+    } else {
+      eye = add(cam.target, scale(dirFrom(cam.theta, cam.phi), cam.radius));
+      target = cam.target;
+    }
+
+    var aspect = canvas.width / Math.max(canvas.height, 1);
+    var vp = mul(perspective(0.95, aspect, 0.004, 30), lookAt(eye, target, UP));
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.027, 0.043, 0.051, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    gl.useProgram(pointProg);
+    gl.bindVertexArray(pointVAO);
+    gl.uniformMatrix4fv(uni.vp, false, vp);
+    gl.uniform3fv(uni.eye, eye);
+    gl.uniform1f(uni.size, state.size * 0.9 * dpr);
+    gl.uniform1f(uni.mode, state.mode);
+    gl.uniform2f(uni.range, cam.radius * 0.25, cam.radius * 2.4);
+    gl.drawArrays(gl.POINTS, 0, nPoints);
+
+    if (state.showPath) {
+      gl.useProgram(lineProg);
+      gl.bindVertexArray(lineVAO);
+      gl.uniformMatrix4fv(uni.lvp, false, vp);
+      gl.uniform1f(uni.lsize, 4 * dpr);
+      gl.uniform4f(uni.lcolor, 0.878, 0.541, 0.18, 1);
+      gl.drawArrays(gl.LINE_STRIP, 0, cams.length);
+      gl.bindVertexArray(camVAO);
+      gl.drawArrays(gl.POINTS, 0, cams.length);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ------------------------------------------------------ interaction --- */
+
+  function stopFly() {
+    state.flying = false;
+    document.getElementById("fly").textContent = "Retrace the walk";
+  }
+
+  function bindControls() {
+    var dragging = false, mode = "orbit", px = 0, py = 0;
+
+    canvas.addEventListener("pointerdown", function (e) {
+      dragging = true;
+      mode = e.shiftKey || e.button === 2 ? "pan" : "orbit";
+      px = e.clientX;
+      py = e.clientY;
+      canvas.classList.add("dragging");
+      canvas.setPointerCapture(e.pointerId);
+      if (state.flying) stopFly();
+    });
+
+    canvas.addEventListener("pointermove", function (e) {
+      if (!dragging) return;
+      var dx = e.clientX - px, dy = e.clientY - py;
+      px = e.clientX;
+      py = e.clientY;
+      if (mode === "orbit") {
+        cam.theta -= dx * 0.005;
+        cam.phi = Math.max(-1.45, Math.min(1.45, cam.phi + dy * 0.005));
+      } else {
+        var d = dirFrom(cam.theta, cam.phi);
+        var right = norm(cross(UP, d));
+        var upv = cross(d, right);
+        var k = cam.radius * 0.0016;
+        cam.target = add(cam.target, add(scale(right, dx * k), scale(upv, -dy * k)));
+      }
+    });
+
+    function end(e) {
+      dragging = false;
+      canvas.classList.remove("dragging");
+      if (e && e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+        canvas.releasePointerCapture(e.pointerId);
+      }
+    }
+
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+    canvas.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      if (state.flying) stopFly();
+      cam.radius = Math.max(0.02, Math.min(6, cam.radius * Math.exp(e.deltaY * 0.0012)));
+    }, { passive: false });
+
+    var photo = document.getElementById("mode-photo");
+    var depth = document.getElementById("mode-depth");
+    var ro = document.getElementById("ro-mode");
+
+    function setMode(m) {
+      state.modeTarget = m;
+      photo.setAttribute("aria-pressed", m === 0 ? "true" : "false");
+      depth.setAttribute("aria-pressed", m === 1 ? "true" : "false");
+      ro.textContent = m === 0 ? "PHOTOMETRIC COLOUR" : "DISTANCE FROM CAMERA";
+    }
+
+    photo.addEventListener("click", function () { setMode(0); });
+    depth.addEventListener("click", function () { setMode(1); });
+
+    document.getElementById("size").addEventListener("input", function (e) {
+      state.size = parseFloat(e.target.value);
+    });
+
+    document.getElementById("path").addEventListener("change", function (e) {
+      state.showPath = e.target.checked;
+    });
+
+    document.getElementById("fly").addEventListener("click", function (e) {
+      if (state.flying) {
+        stopFly();
+      } else {
+        state.flying = true;
+        state.flyT = 0;
+        e.target.textContent = "Stop";
+      }
+    });
+
+    document.getElementById("reset").addEventListener("click", function () {
+      if (state.flying) stopFly();
+      cam.target = home.target.slice();
+      cam.radius = home.radius;
+      cam.theta = home.theta;
+      cam.phi = home.phi;
+    });
+  }
+
+  /* ----------------------------------------------------------- start --- */
+
+  unpack().then(function (data) {
+    nPoints = data.n;
+
+    pointProg = program(POINT_VS, POINT_FS);
+    lineProg = program(LINE_VS, LINE_FS);
+
+    uni.vp = gl.getUniformLocation(pointProg, "uVP");
+    uni.eye = gl.getUniformLocation(pointProg, "uEye");
+    uni.size = gl.getUniformLocation(pointProg, "uSize");
+    uni.mode = gl.getUniformLocation(pointProg, "uMode");
+    uni.range = gl.getUniformLocation(pointProg, "uRange");
+    uni.lvp = gl.getUniformLocation(lineProg, "uVP");
+    uni.lsize = gl.getUniformLocation(lineProg, "uSize");
+    uni.lcolor = gl.getUniformLocation(lineProg, "uColor");
+
+    pointVAO = gl.createVertexArray();
+    gl.bindVertexArray(pointVAO);
+
+    var pb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, pb);
+    gl.bufferData(gl.ARRAY_BUFFER, data.pos, gl.STATIC_DRAW);
+    var aPos = gl.getAttribLocation(pointProg, "aPos");
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+
+    var cb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cb);
+    gl.bufferData(gl.ARRAY_BUFFER, data.col, gl.STATIC_DRAW);
+    var aCol = gl.getAttribLocation(pointProg, "aCol");
+    gl.enableVertexAttribArray(aCol);
+    gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+
+    var camFlat = new Float32Array(cams.length * 3);
+    cams.forEach(function (c, i) {
+      camFlat[i * 3] = c[0];
+      camFlat[i * 3 + 1] = c[1];
+      camFlat[i * 3 + 2] = c[2];
+    });
+
+    var lb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, lb);
+    gl.bufferData(gl.ARRAY_BUFFER, camFlat, gl.STATIC_DRAW);
+
+    lineVAO = gl.createVertexArray();
+    gl.bindVertexArray(lineVAO);
+    var lPos = gl.getAttribLocation(lineProg, "aPos");
+    gl.bindBuffer(gl.ARRAY_BUFFER, lb);
+    gl.enableVertexAttribArray(lPos);
+    gl.vertexAttribPointer(lPos, 3, gl.FLOAT, false, 0, 0);
+
+    camVAO = gl.createVertexArray();
+    gl.bindVertexArray(camVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lb);
+    gl.enableVertexAttribArray(lPos);
+    gl.vertexAttribPointer(lPos, 3, gl.FLOAT, false, 0, 0);
+
+    initCamera();
+    bindControls();
+
+    document.getElementById("ro-count").textContent = nPoints.toLocaleString("en-US").replace(/,/g, " ");
+    msgBar.style.width = "100%";
+    msg.style.opacity = "0";
+    setTimeout(function () { msg.hidden = true; }, 500);
+
+    requestAnimationFrame(frame);
+  }).catch(function (err) {
+    fail("COULD NOT LOAD POINT CLOUD — " + err.message.toUpperCase());
+  });
+})();
+</script>
